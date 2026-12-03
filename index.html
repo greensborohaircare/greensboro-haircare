@@ -197,6 +197,22 @@ button{cursor:pointer}
 }
 .add:hover{background:var(--accent-ink)}
 .add.added{background:var(--good)}
+.add.oosbtn,.add:disabled{background:var(--line); color:var(--text-3); cursor:not-allowed}
+.oostag{background:var(--crit-soft); color:var(--crit); font-size:11.5px; font-weight:700; padding:2px 7px; border-radius:4px; letter-spacing:.02em}
+.prow.oos .nm,.prow.oos .price{color:var(--text-3)}
+.cline.oos{background:var(--crit-soft)}
+.cline .oosnote{color:var(--crit); font-size:12.5px; font-weight:700; margin-top:3px}
+.prbadge{display:inline-flex; align-items:center; gap:5px; font-size:12.5px; font-weight:700; padding:3px 8px; border-radius:999px}
+.prbadge.yes{background:var(--good-soft); color:var(--good)}
+.prbadge.no{background:var(--warn-soft); color:var(--warn)}
+.slipprefs{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px}
+.slipprefs select,.prodfilter{width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:var(--r-sm); font:inherit; background:var(--surface); color:var(--text)}
+.ordfilter{display:flex; gap:8px; margin-bottom:12px}
+.ordfilter button{flex:1; padding:8px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--surface); font:inherit; font-weight:600; color:var(--text-2)}
+.ordfilter button.on{background:var(--ink-2); color:#fff; border-color:var(--ink-2)}
+.arow .oosbox{display:flex; justify-content:center}
+.arow .oosbox input{width:20px; height:20px; padding:0}
+.arow.isoos input[data-f="name"]{color:var(--crit)}
 .linetotal{font-size:13px; color:var(--text-2); font-variant-numeric:tabular-nums; min-width:78px; text-align:right}
 
 .empty{background:var(--surface); border:1px dashed var(--line); border-radius:var(--r); padding:30px 20px; text-align:center; color:var(--text-2)}
@@ -453,10 +469,10 @@ p.dim{color:var(--text-3); font-size:13.5px; line-height:1.5}
 
 /* ---------- admin ---------- */
 .adminbar{background:var(--gold); color:#241a05; text-align:center; font-size:12.5px; font-weight:700; padding:6px 12px}
-.arow{display:grid; grid-template-columns:1fr 74px 84px 34px; gap:8px; align-items:center; padding:9px 0; border-bottom:1px solid var(--line)}
+.arow{display:grid; grid-template-columns:1fr 70px 80px 44px 34px; gap:8px; align-items:center; padding:9px 0; border-bottom:1px solid var(--line)}
 .arow input{padding:8px 9px; border:1px solid var(--line); border-radius:6px; font-size:14px; background:var(--surface); width:100%}
 .arow .del{background:var(--crit-soft); color:var(--crit); border:0; border-radius:6px; height:34px; font-weight:700}
-.ahead{display:grid; grid-template-columns:1fr 74px 84px 34px; gap:8px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text-3); padding-bottom:6px; border-bottom:2px solid var(--line)}
+.ahead{display:grid; grid-template-columns:1fr 70px 80px 44px 34px; gap:8px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--text-3); padding-bottom:6px; border-bottom:2px solid var(--line)}
 .tabs{display:flex; gap:6px; margin-bottom:16px; border-bottom:1px solid var(--line)}
 .tab{background:transparent; border:0; border-bottom:2.5px solid transparent; padding:9px 12px; font-weight:600; color:var(--text-3); font-size:14.5px; margin-bottom:-1px}
 .tab[aria-selected="true"]{color:var(--accent-ink); border-bottom-color:var(--accent)}
@@ -792,7 +808,7 @@ p.dim{color:var(--text-3); font-size:13.5px; line-height:1.5}
   </div>
   <div class="sheet-body" id="rcBody"></div>
   <div class="sheet-foot noprint">
-    <button class="btn" id="slipBtn" hidden>Packing slip (4 × 6 PDF)</button>
+    <button class="btn" id="slipBtn" hidden>Print packing slip</button>
     <button class="btn" id="printRcpt">Print or save as PDF</button>
     <button class="btn ghost" id="downloadRcpt" hidden>Download receipt</button>
     <button class="btn ghost" data-close>Done</button>
@@ -1699,8 +1715,17 @@ async function callBackend(payload){
     headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify(payload)});
   return await res.json();
 }
+/* Products marked out of stock in Owner tools. Kept in the Google script,
+   so every customer sees the same thing. */
+let outOfStock = new Set();
+function isOOS(id){ return outOfStock.has(id); }
 function applyPromos(data){
   if(!data || !data.ok) return;
+  if(Array.isArray(data.outOfStock)){
+    outOfStock = new Set(data.outOfStock.map(String));
+    try{ renderList(); }catch(e){}
+    try{ if(openSheet === "cartSheet") renderCart(); }catch(e){}
+  }
   if(Array.isArray(data.discounts)) settings.discounts = data.discounts;
   if(data.autoDiscount && typeof data.autoDiscount === "object") settings.autoDiscount = data.autoDiscount;
 }
@@ -1874,6 +1899,20 @@ function renderList(){
 
   plist.innerHTML = rows.map(function(p){
     const inCartQty = qtyInCart(p.id);
+
+    // Out of stock: show it, but nothing can be added.
+    if(isOOS(p.id)){
+      return ''+
+      '<div class="prow oos" data-id="'+p.id+'">'+
+        '<div>'+
+          '<div class="nm">'+esc(p.name)+'</div>'+
+          '<div class="meta"><span class="size">'+esc(p.size)+'</span><span class="cat">'+esc(p.cat)+'</span>'+
+            '<span class="oostag">Out of stock</span></div>'+
+        '</div>'+
+        '<div class="price tnum">'+money(p.price)+'</div>'+
+        '<div class="qtyrow"><button class="add oosbtn" disabled>Out of stock \u2014 check back soon</button></div>'+
+      '</div>';
+    }
 
     // Colors are ordered by shade, so send the customer to the shade picker.
     if(p.shades && p.shades.length){
@@ -2105,12 +2144,19 @@ function renderCart(){
     $("toCheckout").disabled = true;
     return;
   }
-  $("toCheckout").disabled = false;
-  $("cartLines").innerHTML = t.items.map(function(l){
+  const oosLines = t.items.filter(function(l){ return isOOS(l.p.id); });
+  $("toCheckout").disabled = oosLines.length > 0;
+  $("cartLines").innerHTML = (oosLines.length ?
+      '<div class="note" style="margin-bottom:10px;border-left-color:var(--crit);background:var(--crit-soft)">'+
+      '<b>'+(oosLines.length===1?'1 item is':oosLines.length+' items are')+' out of stock.</b> Remove '+
+      (oosLines.length===1?'it':'them')+' to continue.</div>' : '') +
+    t.items.map(function(l){
+    const oos = isOOS(l.p.id);
     return ''+
-    '<div class="cline" data-key="'+esc(l.key)+'">'+
+    '<div class="cline'+(oos?' oos':'')+'" data-key="'+esc(l.key)+'">'+
       '<div><div class="nm">'+esc(l.p.name)+(l.shade?' <span class="shadetag">'+esc(l.shade)+'</span>':'')+'</div>'+
-      '<div class="sub">'+esc(l.p.size)+' · '+money(l.p.price)+' each</div></div>'+
+      '<div class="sub">'+esc(l.p.size)+' · '+money(l.p.price)+' each</div>'+
+      (oos?'<div class="oosnote">Out of stock \u2014 please remove</div>':'')+'</div>'+
       '<div class="amt tnum">'+money(l.p.price*l.qty)+'</div>'+
       '<div class="ctl">'+
         '<div class="stepper">'+
@@ -2346,6 +2392,7 @@ plist.addEventListener("click", function(e){
   const p = catalog.filter(x=>x.id===row.dataset.id)[0]; if(!p) return;
   // Colors have no quantity box on the row — they go to the shade picker,
   // so this has to come before anything touches that input.
+  if(isOOS(p.id)){ toast(p.name+" is out of stock right now"); return; }
   if(btn.dataset.act==="shades"){ openShades(p.id); return; }
 
   const input = row.querySelector('[data-act="qty"]');
@@ -2448,7 +2495,9 @@ $("cartLines").addEventListener("input", function(e){
   syncCartUI(); renderCart(); renderList();
 });
 
+function oosInCart(){ return cartItems().filter(function(l){ return isOOS(l.p.id); }); }
 $("toCheckout").addEventListener("click", function(){
+  if(oosInCart().length){ renderCart(); toast("Remove the out-of-stock items first"); return; }
   renderPayList();
   if(activeCode) applyDiscountCode();   // re-check min spend against the current cart
   refreshCoTotals();
@@ -2591,6 +2640,13 @@ REQUIRED.forEach(function(f){
 $("placeOrder").addEventListener("click", function(){
   const err=$("coErr"); err.hidden=true;
   clearFieldErrors();
+  const gone = oosInCart();
+  if(gone.length){
+    err.textContent = gone.map(function(l){ return l.p.name+" ("+l.p.size+")"; }).join(", ") +
+      (gone.length===1?" just went":" just went") + " out of stock. Go back to your order and remove " + (gone.length===1?"it":"them") + ".";
+    err.hidden=false; $("coSheet").querySelector(".sheet-body").scrollTop=0;
+    return;
+  }
 
   const miss=[];
   REQUIRED.forEach(function(f){
@@ -2949,133 +3005,231 @@ function placeOrder(){
   show("rcSheet");
 }
 
-/* ---------------- 4 x 6 packing slip (PDF, made right on this device) ----------------
-   No prices or payment info. Long orders continue onto more slips; every slip
-   repeats the order number and customer, and the sign-off boxes go on the last one. */
-function packingSlipDoc(o){
+/* ---------------- Packing slip (PDF, made right on this device) ----------------
+   Full page (Letter by default). Everything on the order is scaled to fill
+   ONE page; pick 2 or 3 pages in Owner tools -> Orders to spread it out.
+   No prices — just what to pull, where it goes, and how it's paid. */
+const PAPERS = {
+  letter:{w:612, h:792,  label:"Letter (8.5 \u00d7 11 in)"},
+  legal: {w:612, h:1008, label:"Legal (8.5 \u00d7 14 in)"},
+  a4:    {w:595.28, h:841.89, label:"A4"}
+};
+const LS_SLIP = "ghc_slip_prefs";
+function slipPrefs(){
+  let p = {}; try{ p = JSON.parse(localStorage.getItem(LS_SLIP) || "{}") || {}; }catch(e){}
+  return {paper: PAPERS[p.paper] ? p.paper : "letter", pages: [1,2,3].indexOf(Number(p.pages)) >= 0 ? Number(p.pages) : 1};
+}
+function saveSlipPrefs(p){ try{ localStorage.setItem(LS_SLIP, JSON.stringify(p)); }catch(e){} }
+
+function packingSlipDoc(o, prefs){
   const J = window.jspdf && window.jspdf.jsPDF;
   if(!J) throw new Error("PDF maker didn't load");
-  const doc = new J({unit:"pt", format:[288,432], orientation:"portrait"});
-  const W = 288, H = 432, M = 16, IW = W - 2*M;
-  const BOX = 16, QTYW = 34, NAMEX = M + BOX + 8 + QTYW, NAMEW = W - M - NAMEX;
-  const SIGN_H = 24 + 2*32;
+  prefs = prefs || slipPrefs();
+  const paper = PAPERS[prefs.paper] || PAPERS.letter;
+  const PW = paper.w, PH = paper.h, M = 36, IW = PW - 2*M;
+  const doc = new J({unit:"pt", format:[PW, PH], orientation:"portrait"});
 
   const items = o.totals.items.map(function(l){
-    const name = l.p.name + (l.shade ? " — " + l.shade : "") + (l.p.size ? "  ·  " + l.p.size : "");
-    doc.setFont("helvetica","normal"); doc.setFontSize(12);
-    const lines = doc.splitTextToSize(name, NAMEW);
-    return {qty:String(l.qty), lines:lines, h:Math.max(24, lines.length*14 + 10)};
+    return {qty:String(l.qty), name:l.p.name + (l.shade ? " \u2014 " + l.shade : ""), size:l.p.size || ""};
   });
   const units = o.totals.items.reduce(function(n,l){ return n + (Number(l.qty)||0); }, 0);
   const addr = String(o.addr||"").split("\n").filter(String);
-  doc.setFontSize(11);
-  const noteLines = o.notes ? doc.splitTextToSize("Delivery notes: " + o.notes, IW).slice(0,5) : [];
+  const when = o.placedAt.toLocaleString("en-US",{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+  const contact = [["Phone", o.phone], ["Email", o.email], ["License", o.license], ["Sales rep", o.rep]]
+    .filter(function(r){ return r[1]; });
 
-  // Height of the top of slip 1 vs. the later slips.
-  const head1 = 62 + 16 + 20 + (o.shop?15:0) + addr.length*16 + 17 + (o.rep?14:0) + noteLines.length*14 + 10 + 18;
-  const headN = 62 + 18 + 18;
+  // One pass lays everything out at scale s. With draw=false it only measures,
+  // so the same code decides both "how many pages" and "what to print".
+  function layout(s, draw, total){
+    const f = function(n){ return n*s; };
+    const lh = function(size){ return size*1.22; };
+    let page = 0, y = 0;
+    const T = function(txt, x, yy, size, bold, opt){
+      if(!draw) return;
+      doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(size);
+      doc.text(String(txt), x, yy, opt || {});
+    };
+    const wrap = function(txt, size, bold, width){
+      doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(size);
+      return doc.splitTextToSize(String(txt||""), width);
+    };
+    const header = function(){
+      y = M + f(9);
+      if(draw){ doc.setTextColor(90); }
+      T(String(settings.storeName||"").toUpperCase(), M, y, f(9), true);
+      T("PAGE " + (page+1) + " OF " + (total||1), PW - M, y, f(9), true, {align:"right"});
+      if(draw){ doc.setTextColor(0); }
+      y += f(10) + lh(f(24));
+      T("PACKING SLIP", M, y, f(24), true);
+      y += lh(f(12));
+      T("Order " + o.code, M, y, f(12), true);
+      T(when, PW - M, y, f(12), false, {align:"right"});
+      y += f(8);
+      if(draw){ doc.setLineWidth(1.2); doc.line(M, y, PW - M, y); }
+      y += f(10);
+      if(page > 0){ y += lh(f(12)); T("continued \u2014 " + o.name, M, y, f(12), true); y += f(8); }
+    };
+    const newPage = function(){
+      page++;
+      if(draw) doc.addPage([PW, PH], "portrait");
+      header();
+    };
 
-  const pages = []; let cur = [], room = H - M - head1;
-  items.forEach(function(it){
-    if(it.h > room && cur.length){ pages.push(cur); cur = []; room = H - M - headN; }
-    cur.push(it); room -= it.h;
-  });
-  pages.push(cur);
-  if(room < SIGN_H) pages.push([]);
-  const n = pages.length;
-  const when = o.placedAt.toLocaleString("en-US",{month:"numeric",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
+    header();
 
-  pages.forEach(function(rows, i){
-    if(i) doc.addPage([288,432],"portrait");
-    let y = M + 8;
-    doc.setTextColor(80); doc.setFont("helvetica","bold"); doc.setFontSize(8);
-    doc.text(String(settings.storeName||"").toUpperCase(), M, y);
-    doc.text("SLIP " + (i+1) + " OF " + n, W - M, y, {align:"right"});
-    doc.setTextColor(0); y += 20;
-    doc.setFontSize(17); doc.text("PACKING SLIP", M, y); y += 16;
-    doc.setFontSize(10); doc.setFont("helvetica","bold"); doc.text("Order " + o.code, M, y);
-    doc.setFont("helvetica","normal"); doc.text(when, W - M, y, {align:"right"}); y += 6;
-    doc.setLineWidth(1); doc.line(M, y, W - M, y); y += 14;
+    // ---- customer block: two columns ----
+    const gap = 24, colW = (IW - gap)/2, RX = M + colW + gap;
+    let yl = y, yr = y;
+    const label = function(txt, x, yy){ if(draw) doc.setTextColor(90); T(txt, x, yy, f(8.5), true); if(draw) doc.setTextColor(0); };
+    yl += lh(f(8.5)); label("DELIVER TO", M, yl); yl += f(4);
+    wrap(o.name, f(20), true, colW).forEach(function(line){ yl += lh(f(20)); T(line, M, yl, f(20), true); });
+    if(o.shop) wrap(o.shop, f(13), false, colW).forEach(function(line){ yl += lh(f(13)); T(line, M, yl, f(13), false); });
+    yl += f(3);
+    addr.forEach(function(a){ wrap(a, f(14), false, colW).forEach(function(line){ yl += lh(f(14)); T(line, M, yl, f(14), false); }); });
 
-    if(i === 0){
-      doc.setTextColor(80); doc.setFont("helvetica","bold"); doc.setFontSize(8); doc.text("DELIVER TO", M, y); doc.setTextColor(0); y += 16;
-      doc.setFontSize(15); doc.text(doc.splitTextToSize(o.name, IW)[0], M, y); y += 15;
-      doc.setFont("helvetica","normal");
-      if(o.shop){ doc.setFontSize(11); doc.text(doc.splitTextToSize(o.shop, IW)[0], M, y); y += 15; }
-      doc.setFontSize(12);
-      addr.forEach(function(line){ doc.text(doc.splitTextToSize(line, IW)[0], M, y); y += 16; });
-      doc.setFont("helvetica","bold"); doc.text("Phone: ", M, y);
-      const pw = doc.getTextWidth("Phone: ");
-      doc.setFont("helvetica","normal"); doc.text(o.phone||"", M + pw, y); y += 17;
-      if(o.rep){ doc.setFontSize(10); doc.text("Sales rep: " + o.rep, M, y); y += 14; }
-      if(noteLines.length){ doc.setFontSize(11); noteLines.forEach(function(l){ doc.text(l, M, y); y += 14; }); }
-      y += 4;
-    } else {
-      doc.setFont("helvetica","bold"); doc.setFontSize(11); doc.text("continued — " + o.name, M, y); y += 14;
-    }
-
-    if(rows.length){
-      doc.setFillColor(230); doc.rect(M, y - 11, IW, 16, "F");
-      doc.setFont("helvetica","bold"); doc.setFontSize(8);
-      doc.text("GOT", M + 1, y); doc.text("QTY", M + BOX + 8, y); doc.text("PRODUCT · SIZE", NAMEX, y);
-      y += 9;
-      rows.forEach(function(it){
-        const top = y;
-        doc.setLineWidth(1.2); doc.rect(M, top + 4, BOX, BOX);
-        doc.setFont("helvetica","bold"); doc.setFontSize(15); doc.text(it.qty, M + BOX + 8, top + 18);
-        doc.setFont("helvetica","normal"); doc.setFontSize(12);
-        it.lines.forEach(function(l, k){ doc.text(l, NAMEX, top + 16 + k*14); });
-        y = top + it.h;
-        doc.setLineWidth(0.4); doc.setDrawColor(150); doc.line(M, y, W - M, y); doc.setDrawColor(0);
+    yr += lh(f(8.5)); label("CONTACT", RX, yr); yr += f(4);
+    contact.forEach(function(c){
+      const lab = c[0] + ": ";
+      doc.setFont("helvetica","bold"); doc.setFontSize(f(12.5)); const lw = doc.getTextWidth(lab);
+      const lines = wrap(c[1], f(12.5), false, colW - lw);
+      lines.forEach(function(line, k){
+        yr += lh(f(12.5));
+        if(k === 0) T(lab, RX, yr, f(12.5), true);
+        T(line, RX + lw, yr, f(12.5), false);
       });
+    });
+    if(o.payLine){
+      yr += f(8) + lh(f(8.5)); label("PAYMENT", RX, yr); yr += f(4);
+      wrap(o.payLine, f(13), true, colW).forEach(function(line){ yr += lh(f(13)); T(line, RX, yr, f(13), true); });
     }
+    y = Math.max(yl, yr) + f(10);
 
-    if(i === n - 1){
-      y += 16;
-      doc.setFont("helvetica","bold"); doc.setFontSize(12);
-      doc.text("Total items: " + units + "  (" + items.length + " product" + (items.length===1?"":"s") + ")", M, y);
-      y += 8;
-      // 2 x 2 sign-off grid: small label at the top of each box, room to write below.
-      doc.setFontSize(7.5); doc.setLineWidth(0.8); doc.setFont("helvetica","bold");
-      [["PULLED & CHECKED BY","DATE / TIME PULLED"],
-       ["DRIVER VERIFIED BY","DELIVERED \u2014 DATE / TIME"]].forEach(function(row){
-        row.forEach(function(lbl, c){
-          const x = M + c*IW/2;
-          doc.rect(x, y, IW/2, 32);
-          doc.text(lbl, x + 4, y + 9);
-        });
-        y += 32;
-      });
+    if(o.notes){
+      y += lh(f(8.5)); label("DELIVERY NOTES", M, y); y += f(3);
+      wrap(o.notes, f(12.5), false, IW).forEach(function(line){ y += lh(f(12.5)); T(line, M, y, f(12.5), false); });
+      y += f(8);
     }
-  });
+    y += f(6);
+
+    // ---- items table ----
+    const BOX = f(14), qtyX = M + f(30), nameX = M + f(76);
+    const sizeW = Math.max(60, f(84)), sizeX = PW - M - sizeW;
+    const nameW = sizeX - nameX - 10;
+    const headH = f(20);
+    const tableHead = function(){
+      if(draw){ doc.setFillColor(232); doc.rect(M, y, IW, headH, "F"); }
+      const by = y + headH*0.68;
+      T("GOT", M + 4, by, f(9), true); T("QTY", qtyX, by, f(9), true);
+      T("PRODUCT", nameX, by, f(9), true); T("SIZE", sizeX, by, f(9), true);
+      y += headH;
+    };
+    if(items.length) tableHead();
+    items.forEach(function(it){
+      const lines = wrap(it.name, f(14), false, nameW);
+      const rowH = Math.max(f(28), lines.length*lh(f(14)) + f(12));
+      if(y + rowH > PH - M){ newPage(); tableHead(); }
+      const top = y;
+      if(draw){ doc.setLineWidth(1.2); doc.rect(M + 4, top + (rowH - BOX)/2, BOX, BOX); }
+      T(it.qty, qtyX, top + rowH/2 + f(6), f(18), true);
+      lines.forEach(function(line, k){
+        T(line, nameX, top + f(6) + lh(f(14))*(k+1) - f(3), f(14), false);
+      });
+      T(it.size, sizeX, top + f(6) + lh(f(14)) - f(3), f(13), false);
+      y = top + rowH;
+      if(draw){ doc.setLineWidth(0.5); doc.setDrawColor(160); doc.line(M, y, PW - M, y); doc.setDrawColor(0); }
+    });
+
+    // ---- totals + sign-off ----
+    const boxH = f(40), endH = f(14) + lh(f(14)) + f(10) + 2*boxH;
+    if(y + endH > PH - M) newPage();
+    y += f(14) + lh(f(14));
+    T("Total items: " + units + "   (" + items.length + " product" + (items.length===1?"":"s") + ")", M, y, f(14), true);
+    y += f(10);
+    [["PULLED & CHECKED BY","DATE / TIME PULLED"],["DRIVER VERIFIED BY","DELIVERED \u2014 DATE / TIME"]].forEach(function(row){
+      row.forEach(function(lbl, c){
+        const x = M + c*IW/2;
+        if(draw){ doc.setLineWidth(0.8); doc.rect(x, y, IW/2, boxH); }
+        T(lbl, x + 5, y + f(11), f(8.5), true);
+      });
+      y += boxH;
+    });
+    return page + 1;
+  }
+
+  // Biggest text that still fits on the chosen number of pages.
+  const want = prefs.pages || 1;
+  const MIN = 0.42, MAX = 1.7;
+  let s;
+  if(layout(MAX, false) <= want) s = MAX;
+  else if(layout(MIN, false) > want) s = MIN;          // too long even when small: let it run on
+  else {
+    let lo = MIN, hi = MAX;
+    for(let k = 0; k < 18; k++){
+      const mid = (lo + hi)/2;
+      if(layout(mid, false) <= want) lo = mid; else hi = mid;
+    }
+    s = lo;
+  }
+  const total = layout(s, false);
+  layout(s, true, total);
   return doc;
+}
+
+/* How the slip describes payment. */
+function payLineFor(o){
+  if(o.payLine) return o.payLine;
+  if(!o.pay) return "";
+  const amt = money(o.totals.total);
+  return o.pay.when === "now" ? "PAID \u2014 " + amt + " via " + o.pay.label
+                              : "COLLECT " + amt + " ON DELIVERY (" + o.pay.label + ")";
 }
 
 /* Make the slip and hand it to the phone's share sheet (Print is in there),
    or open it in a new tab where Share -> Print works too. */
+/* Returns true once the slip was handed off (share sheet finished, or the
+   PDF opened), so the order can be marked as printed. */
 async function openPackingSlip(o){
   let blob;
-  try{ blob = packingSlipDoc(o).output("blob"); }
-  catch(e){ toast("Couldn't make the packing slip — " + e.message); return; }
+  try{ o.payLine = payLineFor(o); blob = packingSlipDoc(o, slipPrefs()).output("blob"); }
+  catch(e){ toast("Couldn't make the packing slip — " + e.message); return false; }
   const name = "Packing slip " + o.code + ".pdf";
   try{
     const file = new File([blob], name, {type:"application/pdf"});
     if(navigator.canShare && navigator.canShare({files:[file]})){
       await navigator.share({files:[file], title:name});
-      return;
+      return true;
     }
-  }catch(e){ if(e && e.name === "AbortError") return; }
+  }catch(e){ if(e && e.name === "AbortError") return false; }
   const url = URL.createObjectURL(blob);
   const w = window.open(url, "_blank");
   if(!w){ const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
   setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+  return true;
+}
+
+/* Tell the Google script this order's slip was printed (or un-mark it). */
+async function markSlipPrinted(code, printed){
+  if(!ORDER_ENDPOINT || !adminPassword) return null;
+  try{
+    const r = await callBackend({action:"markPrinted", password:adminPassword, order:code, printed:printed});
+    if(r && r.ok && r.order){
+      ownerOrders = ownerOrders.map(function(x){ return x.n === code ? r.order : x; });
+      if($("ordList")) $("ordList").innerHTML = ordersHTML();
+      return r.order;
+    }
+  }catch(e){}
+  toast("Couldn't save the printed mark \u2014 check your connection");
+  return null;
 }
 
 /* The packing-slip button shows on the shop's own phone/iPad — any device
    where Owner tools have been unlocked once. */
 const LS_OWNER = "tbs_owner_device";
 function isOwnerDevice(){ try{ return localStorage.getItem(LS_OWNER) === "1"; }catch(e){ return false; } }
-$("slipBtn").addEventListener("click", function(){ if(lastOrder) openPackingSlip(lastOrder); });
+$("slipBtn").addEventListener("click", async function(){
+  if(!lastOrder) return;
+  if(await openPackingSlip(lastOrder)) markSlipPrinted(lastOrder.code, true);
+});
 
 $("printRcpt").addEventListener("click", function(){ window.print(); });
 
@@ -3132,13 +3286,30 @@ let ownerOrders = [], ownerOrderFocus = "";
 function slipOrderFromRecord(r){
   let when = r.iso ? new Date(r.iso) : new Date(r.at);
   if(isNaN(when)) when = new Date();
+  const ps = String(r.ps||"");
+  const payLine = /^PAID/.test(ps) ? "PAID \u2014 " + (r.tot||"") + (/via ([^\s].*?) before/.test(ps) ? " via " + ps.match(/via (.*?) before/)[1] : "")
+                : ps ? "COLLECT " + (r.tot||"") + " ON DELIVERY" + (/\(([^)]+)\)\s*$/.test(ps) ? " (" + ps.match(/\(([^)]+)\)\s*$/)[1] + ")" : "") : "";
   return {code:r.n, placedAt:when, name:r.c, shop:r.s, phone:r.ph, rep:r.r, addr:r.a, notes:r.no,
+    email:r.em||"", license:r.li||"", payLine:payLine,
     totals:{items:(r.it||[]).map(function(x){ return {p:{name:x.n, size:x.sz}, shade:x.sh, qty:x.q}; })}};
+}
+let ordShow = "all";
+function printedLabel(r){
+  if(!r.pr) return "";
+  const d = new Date(r.pr);
+  return isNaN(d) ? "Printed" : "Printed " + d.toLocaleString("en-US",{month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
 }
 function ordersHTML(){
   if(!ownerOrders.length) return '<div class="note">No orders saved yet. New orders show up here as soon as customers submit them.</div>';
-  const list = ownerOrders.slice().sort(function(a,b){ return (b.n===ownerOrderFocus) - (a.n===ownerOrderFocus); });
-  return list.map(function(r){
+  const notPrinted = ownerOrders.filter(function(r){ return !r.pr; }).length;
+  let list = ownerOrders.slice().sort(function(a,b){ return (b.n===ownerOrderFocus) - (a.n===ownerOrderFocus); });
+  if(ordShow === "todo") list = list.filter(function(r){ return !r.pr; });
+  const head = '<div class="ordfilter">'+
+      '<button type="button" data-ordshow="all" class="'+(ordShow==="all"?"on":"")+'">All ('+ownerOrders.length+')</button>'+
+      '<button type="button" data-ordshow="todo" class="'+(ordShow==="todo"?"on":"")+'">Not printed ('+notPrinted+')</button>'+
+    '</div>';
+  if(!list.length) return head + '<div class="note">Every packing slip has been printed. \u2705</div>';
+  return head + list.map(function(r){
     const units = (r.it||[]).reduce(function(n,x){ return n + (Number(x.q)||0); }, 0);
     const paid = /^PAID/.test(r.ps||"");
     return '<div style="border:1px solid '+(r.n===ownerOrderFocus?'var(--accent)':'var(--line)')+';border-radius:var(--r-sm);padding:12px;margin-bottom:10px;background:var(--surface)">'+
@@ -3147,7 +3318,11 @@ function ordersHTML(){
       '<div style="font-size:13.5px;color:var(--text-2);margin-top:2px">'+esc(String(r.a||"").replace(/\n/g,", "))+'</div>'+
       '<div style="font-size:13.5px;margin-top:4px">'+units+' item'+(units===1?'':'s')+' \u00b7 '+esc(r.tot||"")+' \u00b7 '+
         '<b style="color:'+(paid?'var(--good)':'var(--warn)')+'">'+(paid?'Paid':'Collect on delivery')+'</b></div>'+
-      '<button class="btn" data-slip="'+esc(r.n)+'" style="margin-top:10px">Packing slip (4 \u00d7 6 PDF)</button>'+
+      '<div style="margin-top:8px">'+(r.pr
+        ? '<span class="prbadge yes">\ud83d\udda8\ufe0f '+esc(printedLabel(r))+(Number(r.pc)>1?' \u00b7 '+Number(r.pc)+'\u00d7':'')+'</span> '+
+          '<a href="#" data-unprint="'+esc(r.n)+'" style="font-size:12.5px;margin-left:6px">mark not printed</a>'
+        : '<span class="prbadge no">\u25cb Not printed yet</span>')+'</div>'+
+      '<button class="btn'+(r.pr?' ghost':'')+'" data-slip="'+esc(r.n)+'" style="margin-top:10px">'+(r.pr?'Print packing slip again':'Print packing slip')+'</button>'+
     '</div>';
   }).join("");
 }
@@ -3293,20 +3468,36 @@ function renderAdmin(tab){
   }
 
   if(tab==="products"){
-    h += '<div class="note" style="margin-bottom:14px">Edit any price, name or size. Blank the name to drop a line when you save.</div>'+
-      '<div class="ahead"><span>Product</span><span>Size</span><span>Price $</span><span></span></div>'+
+    const oosCount = catalog.filter(function(p){ return isOOS(p.id); }).length;
+    h += '<div class="note" style="margin-bottom:14px">Edit any price, name or size. Blank the name to drop a line when you save. '+
+      'Tick <b>Out</b> to mark a product <b>out of stock</b> \u2014 after you tap <b>Save changes</b>, every customer sees it and can\u2019t order it until you untick it.</div>'+
+      '<input class="prodfilter" id="prodFilter" placeholder="Find a product\u2026" style="margin-bottom:8px">'+
+      '<label class="checkline" for="oosOnly" style="margin-bottom:10px"><input type="checkbox" id="oosOnly">'+
+        '<span><b>Show only out of stock</b><span>'+(oosCount ? oosCount+' marked out of stock right now' : 'Nothing is out of stock right now')+'</span></span></label>'+
+      '<div class="ahead"><span>Product</span><span>Size</span><span>Price $</span><span>Out</span><span></span></div>'+
       '<div id="arows">'+ catalog.map((p,i)=>
-        '<div class="arow" data-i="'+i+'">'+
+        '<div class="arow'+(isOOS(p.id)?' isoos':'')+'" data-i="'+i+'" data-id="'+esc(p.id)+'">'+
           '<input value="'+esc(p.name)+'" data-f="name" aria-label="Product name">'+
           '<input value="'+esc(p.size)+'" data-f="size" aria-label="Size">'+
           '<input value="'+p.price.toFixed(2)+'" data-f="price" type="number" step="0.01" inputmode="decimal" aria-label="Price">'+
+          '<label class="oosbox" title="Out of stock"><input type="checkbox" data-f="oos"'+(isOOS(p.id)?' checked':'')+' aria-label="Out of stock: '+esc(p.name)+'"></label>'+
           '<button class="del" data-del="'+i+'" aria-label="Delete">✕</button>'+
         '</div>').join("")+'</div>'+
       '<button class="btn ghost" id="addProd" style="margin-top:14px">Add a product</button>'+
       '<button class="btn ghost" id="resetCat" style="margin-top:10px">Reset to the printed price list</button>';
   }
   if(tab==="orders"){
-    h += '<div class="note" style="margin-bottom:14px">The newest orders from every customer. Tap <b>Packing slip</b>, then <b>Print</b> and pick your AirPrint printer (paper size 4 \u00d7 6).</div>'+
+    const sp = slipPrefs();
+    h += '<div class="note" style="margin-bottom:12px">The newest orders from every customer. Tap <b>Print packing slip</b>, then <b>Print</b> and pick your printer. '+
+      'Once a slip is printed the order shows <b>\ud83d\udda8\ufe0f Printed</b> with the date and time, on every device.</div>'+
+      '<div class="slipprefs">'+
+        '<div><label for="slipPaper" class="dim" style="font-size:12.5px;font-weight:700">Paper</label><select id="slipPaper">'+
+          Object.keys(PAPERS).map(function(k){ return '<option value="'+k+'"'+(sp.paper===k?' selected':'')+'>'+PAPERS[k].label+'</option>'; }).join("")+
+        '</select></div>'+
+        '<div><label for="slipPages" class="dim" style="font-size:12.5px;font-weight:700">Fit each slip on</label><select id="slipPages">'+
+          [1,2,3].map(function(n){ return '<option value="'+n+'"'+(sp.pages===n?' selected':'')+'>'+n+' page'+(n>1?'s':'')+(n===1?' (fill the page)':'')+'</option>'; }).join("")+
+        '</select></div>'+
+      '</div>'+
       '<button class="btn ghost" id="ordReload" style="margin-bottom:14px">Refresh</button>'+
       '<div id="ordList"></div>';
   }
@@ -3322,10 +3513,17 @@ function afield(id,label,val,type){
 }
 
 $("adBody").addEventListener("click", function(e){
+  const os=e.target.closest("[data-ordshow]");
+  if(os){ ordShow = os.getAttribute("data-ordshow"); $("ordList").innerHTML = ordersHTML(); return; }
+  const up=e.target.closest("[data-unprint]");
+  if(up){ e.preventDefault(); markSlipPrinted(up.getAttribute("data-unprint"), false); return; }
   const sb=e.target.closest("[data-slip]");
   if(sb){
     const r = ownerOrders.filter(function(x){ return x.n === sb.getAttribute("data-slip"); })[0];
-    if(r) openPackingSlip(slipOrderFromRecord(r));
+    if(r){
+      const code = r.n;
+      openPackingSlip(slipOrderFromRecord(r)).then(function(done){ if(done) markSlipPrinted(code, true); });
+    }
     return;
   }
   if(e.target.id==="ordReload"){ loadOwnerOrders(); return; }
@@ -3469,6 +3667,12 @@ function collectAdmin(){
 
   if(tab==="products"){
     const rows=[...document.querySelectorAll("#arows .arow")];
+    const oos = new Set();
+    rows.forEach(function(r){
+      const box = r.querySelector('[data-f="oos"]');
+      if(box && box.checked && r.dataset.id) oos.add(r.dataset.id);
+    });
+    if(rows.length){ outOfStock = oos; $("adSave").dataset.stockDirty = "1"; }
     rows.forEach(function(r){
       const i=Number(r.dataset.i); if(!catalog[i]) return;
       catalog[i].name=r.querySelector('[data-f="name"]').value.trim();
@@ -3479,9 +3683,42 @@ function collectAdmin(){
   }
 }
 
+document.addEventListener("input", function(e){
+  if(e.target.id === "prodFilter" || e.target.id === "oosOnly") filterAdminProducts();
+});
+document.addEventListener("change", function(e){
+  if(e.target.id === "slipPaper" || e.target.id === "slipPages"){
+    saveSlipPrefs({paper:$("slipPaper").value, pages:Number($("slipPages").value)||1});
+    toast("Packing slips: " + PAPERS[$("slipPaper").value].label + ", " + $("slipPages").value + " page" + ($("slipPages").value==="1"?"":"s"));
+  }
+  if(e.target.id === "oosOnly") filterAdminProducts();
+  if(e.target.matches && e.target.matches('#arows [data-f="oos"]')){
+    const row = e.target.closest(".arow"); if(row) row.classList.toggle("isoos", e.target.checked);
+    $("adSave").dataset.stockDirty = "1";
+  }
+});
+function filterAdminProducts(){
+  const q = ($("prodFilter") && $("prodFilter").value || "").trim().toLowerCase();
+  const only = $("oosOnly") && $("oosOnly").checked;
+  document.querySelectorAll("#arows .arow").forEach(function(r){
+    const name = (r.querySelector('[data-f="name"]').value + " " + r.querySelector('[data-f="size"]').value).toLowerCase();
+    const oos = r.querySelector('[data-f="oos"]').checked;
+    r.style.display = (q && name.indexOf(q) < 0) || (only && !oos) ? "none" : "";
+  });
+}
+
 $("adSave").addEventListener("click", async function(){
   collectAdmin();
   const promosChanged = $("adBody").dataset.tab === "discounts" || this.dataset.promosDirty === "1";
+  const stockChanged = this.dataset.stockDirty === "1";
+  if(ORDER_ENDPOINT && adminPassword && stockChanged){
+    try{
+      const r = await callBackend({action:"saveStock", password:adminPassword, outOfStock:[...outOfStock]});
+      if(r && r.ok){ this.dataset.stockDirty = ""; applyPromos(r);
+        if(!promosChanged) toast(outOfStock.size ? "Saved \u2014 "+outOfStock.size+" product"+(outOfStock.size===1?"":"s")+" out of stock for every customer" : "Saved \u2014 everything is in stock"); }
+      else toast("Stock not saved to the live site: " + ((r && r.error) || "unknown error"));
+    }catch(e){ toast("Couldn't reach the server \u2014 stock changes not saved for customers"); }
+  }
   saveJSON(LS_SET,settings);
   saveJSON(LS_CAT,{v:CATALOG_VERSION, items:catalog.map(function(p){
     const base = BASE_CATALOG.filter(b=>b.id===p.id)[0];
@@ -3501,7 +3738,7 @@ $("adSave").addEventListener("click", async function(){
     btn.disabled = false; btn.textContent = "Save changes";
     return;
   }
-  toast("Saved on this device");
+  if(!(ORDER_ENDPOINT && adminPassword && stockChanged)) toast("Saved on this device");
 });
 
 /* ---------------- apply settings ---------------- */
