@@ -128,6 +128,11 @@ function doPost(e) {
       if (bad) return reply({ ok: false, error: bad });
       if (o.action === "orders") return reply({ ok: true, orders: listOrders(o.order) });
       if (o.action === "markPrinted") {
+        if (Array.isArray(o.orders)) {            // several slips printed together
+          const recs = o.orders.slice(0, 150).map(function (id) { return markPrinted(String(id), o.printed !== false); })
+            .filter(Boolean);
+          return reply({ ok: true, orders: recs });
+        }
         const rec = markPrinted(String(o.order || ""), o.printed !== false);
         return rec ? reply({ ok: true, order: rec }) : reply({ ok: false, error: "Order not found" });
       }
@@ -262,7 +267,7 @@ function orderHtml(o, forOwner, hasSlip) {
 }
 
 /* =====================================================================
-   PACKING SLIP — full Letter page (8.5 x 11 in) PDF, no prices.
+   PACKING SLIP — full Letter page (8.5 x 11 in) PDF, no prices or payment.
    Built as a temporary Google Doc (exact page size), saved as PDF, and the
    Doc is moved to the trash. Long orders continue onto extra slips; every
    slip repeats the order number and customer name and says "Slip 1 of 2".
@@ -281,7 +286,7 @@ function packingSlipPdf(o) {
 
   const addr = String(o.address || "").split("\n").filter(String);
   const notes = String(o.delivery_notes || "").slice(0, 300);
-  const firstHead = 50 + 20 + 16 + (o.shop ? 15 : 0) + addr.length * 16 + 16 + 3 * 16 +
+  const firstHead = 50 + 20 + 16 + (o.shop ? 15 : 0) + addr.length * 16 + 16 + 2 * 16 +
                     (o.sales_rep ? 14 : 0) + (notes ? 14 + Math.ceil(notes.length / 40) * 13 : 0) + 14 + 24;
   const contHead = 58 + 24;
   const signoff = 26 + 4 * 26;
@@ -349,7 +354,6 @@ function packingSlipPdf(o) {
       labelValue("Phone: ", o.phone || "", 12);
       if (o.email) labelValue("Email: ", o.email, 12);
       if (o.license) labelValue("License: ", o.license, 11);
-      if (o.payment_status) labelValue("Payment: ", o.payment_status, 11);
       if (o.sales_rep) labelValue("Sales rep: ", o.sales_rep, 10);
       if (notes) labelValue("Delivery notes: ", notes, 11);
     } else {
@@ -475,3 +479,5 @@ function testSetup() {
   }
   Logger.log("Emails left today: " + MailApp.getRemainingDailyQuota());
 }
+  
+   
