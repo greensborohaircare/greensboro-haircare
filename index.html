@@ -208,6 +208,12 @@ button{cursor:pointer}
 .slipprefs{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px}
 .slipprefs select,.prodfilter{width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:var(--r-sm); font:inherit; background:var(--surface); color:var(--text)}
 .ordfilter{display:flex; gap:8px; margin-bottom:12px}
+.ordbatch{display:flex; gap:10px; align-items:center; margin:0 -2px 12px; position:sticky; top:-1px; z-index:2;
+  background:var(--paper); padding:8px 2px; border-bottom:1px solid var(--line)}
+.ordbatch .btn{flex:1; margin:0 !important; width:auto; padding-top:11px; padding-bottom:11px}
+.ordbatch .btn:disabled{opacity:.5}
+.ordall{display:flex; align-items:center; gap:8px; font-weight:600; font-size:14px; white-space:nowrap; cursor:pointer}
+.ordall input{width:20px; height:20px}
 .ordfilter button{flex:1; padding:8px; border:1px solid var(--line); border-radius:var(--r-sm); background:var(--surface); font:inherit; font-weight:600; color:var(--text-2)}
 .ordfilter button.on{background:var(--ink-2); color:#fff; border-color:var(--ink-2)}
 .arow .oosbox{display:flex; justify-content:center}
@@ -3008,7 +3014,7 @@ function placeOrder(){
 /* ---------------- Packing slip (PDF, made right on this device) ----------------
    Full page (Letter by default). Everything on the order is scaled to fill
    ONE page; pick 2 or 3 pages in Owner tools -> Orders to spread it out.
-   No prices — just what to pull, where it goes, and how it's paid. */
+   No prices or payment — just what to pull and where it goes. */
 const PAPERS = {
   letter:{w:612, h:792,  label:"Letter (8.5 \u00d7 11 in)"},
   legal: {w:612, h:1008, label:"Legal (8.5 \u00d7 14 in)"},
@@ -3021,13 +3027,13 @@ function slipPrefs(){
 }
 function saveSlipPrefs(p){ try{ localStorage.setItem(LS_SLIP, JSON.stringify(p)); }catch(e){} }
 
-function packingSlipDoc(o, prefs){
+function packingSlipDoc(o, prefs, intoDoc){
   const J = window.jspdf && window.jspdf.jsPDF;
   if(!J) throw new Error("PDF maker didn't load");
   prefs = prefs || slipPrefs();
   const paper = PAPERS[prefs.paper] || PAPERS.letter;
   const PW = paper.w, PH = paper.h, M = 36, IW = PW - 2*M;
-  const doc = new J({unit:"pt", format:[PW, PH], orientation:"portrait"});
+  const doc = intoDoc || new J({unit:"pt", format:[PW, PH], orientation:"portrait"});
 
   const items = o.totals.items.map(function(l){
     return {qty:String(l.qty), name:l.p.name + (l.shade ? " \u2014 " + l.shade : ""), size:l.p.size || ""};
@@ -3098,10 +3104,6 @@ function packingSlipDoc(o, prefs){
         T(line, RX + lw, yr, f(12.5), false);
       });
     });
-    if(o.payLine){
-      yr += f(8) + lh(f(8.5)); label("PAYMENT", RX, yr); yr += f(4);
-      wrap(o.payLine, f(13), true, colW).forEach(function(line){ yr += lh(f(13)); T(line, RX, yr, f(13), true); });
-    }
     y = Math.max(yl, yr) + f(10);
 
     if(o.notes){
@@ -3171,6 +3173,7 @@ function packingSlipDoc(o, prefs){
     s = lo;
   }
   const total = layout(s, false);
+  if(intoDoc) doc.addPage([PW, PH], "portrait");   // each order starts on a fresh page
   layout(s, true, total);
   return doc;
 }
@@ -3190,7 +3193,7 @@ function payLineFor(o){
    PDF opened), so the order can be marked as printed. */
 async function openPackingSlip(o){
   let blob;
-  try{ o.payLine = payLineFor(o); blob = packingSlipDoc(o, slipPrefs()).output("blob"); }
+  try{ blob = packingSlipDoc(o, slipPrefs()).output("blob"); }
   catch(e){ toast("Couldn't make the packing slip — " + e.message); return false; }
   const name = "Packing slip " + o.code + ".pdf";
   try{
@@ -3205,6 +3208,57 @@ async function openPackingSlip(o){
   if(!w){ const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
   setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
   return true;
+}
+
+/* Hand a finished PDF to the share sheet (Print is in there) or open it.
+   Resolves true once it was handed off. */
+async function handOffPdf(blob, name){
+  try{
+    const file = new File([blob], name, {type:"application/pdf"});
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:name});
+      return true;
+    }
+  }catch(e){ if(e && e.name === "AbortError") return false; }
+  const url = URL.createObjectURL(blob);
+  const w = window.open(url, "_blank");
+  if(!w){ const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+  return true;
+}
+
+/* Print several orders at once: one PDF, every order on its own page(s). */
+async function printManySlips(records){
+  if(!records.length){ toast("Select at least one order first"); return; }
+  let blob;
+  try{
+    const prefs = slipPrefs();
+    let doc = null;
+    records.forEach(function(r){ doc = packingSlipDoc(slipOrderFromRecord(r), prefs, doc); });
+    blob = doc.output("blob");
+  }catch(e){ toast("Couldn't make the packing slips \u2014 " + e.message); return; }
+  const name = records.length === 1 ? "Packing slip " + records[0].n + ".pdf"
+                                    : "Packing slips (" + records.length + " orders).pdf";
+  if(!(await handOffPdf(blob, name))) return;
+  const codes = records.map(function(r){ return r.n; });
+  ordSel.clear();
+  await markManyPrinted(codes, true);
+}
+
+/* Mark a batch printed in one trip to the Google script. */
+async function markManyPrinted(codes, printed){
+  if(!ORDER_ENDPOINT || !adminPassword) return;
+  try{
+    const r = await callBackend({action:"markPrinted", password:adminPassword, orders:codes, printed:printed});
+    if(r && r.ok && Array.isArray(r.orders)){
+      const by = {}; r.orders.forEach(function(x){ by[x.n] = x; });
+      ownerOrders = ownerOrders.map(function(x){ return by[x.n] || x; });
+      if($("ordList")) $("ordList").innerHTML = ordersHTML();
+      toast(codes.length + " slip" + (codes.length===1?"":"s") + " marked printed");
+      return;
+    }
+  }catch(e){}
+  toast("Couldn't save the printed marks \u2014 check your connection");
 }
 
 /* Tell the Google script this order's slip was printed (or un-mark it). */
@@ -3293,7 +3347,8 @@ function slipOrderFromRecord(r){
     email:r.em||"", license:r.li||"", payLine:payLine,
     totals:{items:(r.it||[]).map(function(x){ return {p:{name:x.n, size:x.sz}, shade:x.sh, qty:x.q}; })}};
 }
-let ordShow = "all";
+let ordShow = "todo";          // start on what still needs printing
+const ordSel = new Set();
 function printedLabel(r){
   if(!r.pr) return "";
   const d = new Date(r.pr);
@@ -3302,18 +3357,34 @@ function printedLabel(r){
 function ordersHTML(){
   if(!ownerOrders.length) return '<div class="note">No orders saved yet. New orders show up here as soon as customers submit them.</div>';
   const notPrinted = ownerOrders.filter(function(r){ return !r.pr; }).length;
+  const printed = ownerOrders.length - notPrinted;
   let list = ownerOrders.slice().sort(function(a,b){ return (b.n===ownerOrderFocus) - (a.n===ownerOrderFocus); });
   if(ordShow === "todo") list = list.filter(function(r){ return !r.pr; });
+  if(ordShow === "done") list = list.filter(function(r){ return !!r.pr; });
+  // forget selections that are no longer on screen
+  const shown = new Set(list.map(function(r){ return r.n; }));
+  [...ordSel].forEach(function(c){ if(!shown.has(c)) ordSel.delete(c); });
+  const allOn = list.length > 0 && list.every(function(r){ return ordSel.has(r.n); });
   const head = '<div class="ordfilter">'+
-      '<button type="button" data-ordshow="all" class="'+(ordShow==="all"?"on":"")+'">All ('+ownerOrders.length+')</button>'+
       '<button type="button" data-ordshow="todo" class="'+(ordShow==="todo"?"on":"")+'">Not printed ('+notPrinted+')</button>'+
-    '</div>';
-  if(!list.length) return head + '<div class="note">Every packing slip has been printed. \u2705</div>';
+      '<button type="button" data-ordshow="done" class="'+(ordShow==="done"?"on":"")+'">Printed ('+printed+')</button>'+
+      '<button type="button" data-ordshow="all" class="'+(ordShow==="all"?"on":"")+'">All ('+ownerOrders.length+')</button>'+
+    '</div>'+
+    (list.length ?
+    '<div class="ordbatch">'+
+      '<label class="ordall"><input type="checkbox" id="ordSelAll"'+(allOn?' checked':'')+'> Select all '+list.length+'</label>'+
+      '<button type="button" class="btn" id="ordPrintSel"'+(ordSel.size?'':' disabled')+'>'+
+        (ordSel.size ? 'Print '+ordSel.size+' selected' : 'Select orders to print')+'</button>'+
+    '</div>' : '');
+  if(!list.length) return head + '<div class="note">'+(ordShow==="done" ? 'No printed slips yet.' : 'Every packing slip has been printed. \u2705')+'</div>';
   return head + list.map(function(r){
     const units = (r.it||[]).reduce(function(n,x){ return n + (Number(x.q)||0); }, 0);
     const paid = /^PAID/.test(r.ps||"");
-    return '<div style="border:1px solid '+(r.n===ownerOrderFocus?'var(--accent)':'var(--line)')+';border-radius:var(--r-sm);padding:12px;margin-bottom:10px;background:var(--surface)">'+
-      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--text-3)"><span>'+esc(r.n)+'</span><span>'+esc(r.at)+'</span></div>'+
+    const sel = ordSel.has(r.n);
+    return '<div class="ordcard'+(sel?' sel':'')+'" style="border:1px solid '+(sel||r.n===ownerOrderFocus?'var(--accent)':'var(--line)')+';border-radius:var(--r-sm);padding:12px;margin-bottom:10px;background:'+(sel?'var(--accent-soft)':'var(--surface)')+'">'+
+      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--text-3)">'+
+        '<label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-ordsel="'+esc(r.n)+'"'+(sel?' checked':'')+' style="width:20px;height:20px">'+
+        '<span>'+esc(r.n)+'</span></label><span>'+esc(r.at)+'</span></div>'+
       '<div style="font-weight:700;margin-top:4px">'+esc(r.c)+(r.s?' <span style="font-weight:400;color:var(--text-2)">\u00b7 '+esc(r.s)+'</span>':'')+'</div>'+
       '<div style="font-size:13.5px;color:var(--text-2);margin-top:2px">'+esc(String(r.a||"").replace(/\n/g,", "))+'</div>'+
       '<div style="font-size:13.5px;margin-top:4px">'+units+' item'+(units===1?'':'s')+' \u00b7 '+esc(r.tot||"")+' \u00b7 '+
@@ -3489,7 +3560,8 @@ function renderAdmin(tab){
   if(tab==="orders"){
     const sp = slipPrefs();
     h += '<div class="note" style="margin-bottom:12px">The newest orders from every customer. Tap <b>Print packing slip</b>, then <b>Print</b> and pick your printer. '+
-      'Once a slip is printed the order shows <b>\ud83d\udda8\ufe0f Printed</b> with the date and time, on every device.</div>'+
+      'Once a slip is printed the order shows <b>\ud83d\udda8\ufe0f Printed</b> with the date and time, on every device. '+
+      'To print several at once, tick them (or <b>Select all</b>) and tap <b>Print selected</b> \u2014 they come out as one PDF, each order on its own page.</div>'+
       '<div class="slipprefs">'+
         '<div><label for="slipPaper" class="dim" style="font-size:12.5px;font-weight:700">Paper</label><select id="slipPaper">'+
           Object.keys(PAPERS).map(function(k){ return '<option value="'+k+'"'+(sp.paper===k?' selected':'')+'>'+PAPERS[k].label+'</option>'; }).join("")+
@@ -3515,6 +3587,11 @@ function afield(id,label,val,type){
 $("adBody").addEventListener("click", function(e){
   const os=e.target.closest("[data-ordshow]");
   if(os){ ordShow = os.getAttribute("data-ordshow"); $("ordList").innerHTML = ordersHTML(); return; }
+  if(e.target.id==="ordPrintSel"){
+    const recs = ownerOrders.filter(function(r){ return ordSel.has(r.n); });
+    printManySlips(recs);
+    return;
+  }
   const up=e.target.closest("[data-unprint]");
   if(up){ e.preventDefault(); markSlipPrinted(up.getAttribute("data-unprint"), false); return; }
   const sb=e.target.closest("[data-slip]");
@@ -3687,6 +3764,16 @@ document.addEventListener("input", function(e){
   if(e.target.id === "prodFilter" || e.target.id === "oosOnly") filterAdminProducts();
 });
 document.addEventListener("change", function(e){
+  if(e.target.matches && e.target.matches("[data-ordsel]")){
+    const c = e.target.getAttribute("data-ordsel");
+    if(e.target.checked) ordSel.add(c); else ordSel.delete(c);
+    $("ordList").innerHTML = ordersHTML(); return;
+  }
+  if(e.target.id === "ordSelAll"){
+    const boxes = [...document.querySelectorAll("#ordList [data-ordsel]")];
+    boxes.forEach(function(b){ const c = b.getAttribute("data-ordsel"); if(e.target.checked) ordSel.add(c); else ordSel.delete(c); });
+    $("ordList").innerHTML = ordersHTML(); return;
+  }
   if(e.target.id === "slipPaper" || e.target.id === "slipPages"){
     saveSlipPrefs({paper:$("slipPaper").value, pages:Number($("slipPages").value)||1});
     toast("Packing slips: " + PAPERS[$("slipPaper").value].label + ", " + $("slipPages").value + " page" + ($("slipPages").value==="1"?"":"s"));
